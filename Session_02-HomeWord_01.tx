@@ -1,0 +1,93 @@
+PHÂN TÍCH LỖI - ENDPOINT /getStudents
+
+1. TRACE LUỒNG XỬ LÝ KHI GỌI /getStudents
+
+Client gửi request:
+    GET http://localhost:8000/getStudents
+
+FastAPI nhận request và định tuyến đến hàm get_students().
+
+Hàm get_students() thực thi dòng lệnh:
+    return "Danh sach sinh vien: " + str(students)
+
+Trong đó:
+    students = ["An", "Binh", "Cuong"]
+    str(students) => "['An', 'Binh', 'Cuong']"
+
+Kết quả return là một chuỗi string thuần:
+    "Danh sach sinh vien: ['An', 'Binh', 'Cuong']"
+
+FastAPI serialize chuỗi này thành JSON string:
+    "Danh sach sinh vien: ['An', 'Binh', 'Cuong']"
+
+Client (Frontend) nhận được:
+    Content-Type: application/json
+    Body: "Danh sach sinh vien: ['An', 'Binh', 'Cuong']"
+
+=> Frontend JSON.parse() được, nhưng kết quả là một string, KHÔNG phải array.
+=> Frontend không thể dùng .map(), .forEach(), hay index để duyệt danh sách.
+
+
+2. VÌ SAO FASTAPI KHÔNG NÊN TRẢ VỀ STRING TRONG API JSON
+
+(a) Vi phạm nguyên tắc REST API:
+    - REST API trả về dữ liệu, không trả về chuỗi mô tả.
+    - Thông điệp mô tả ("Danh sach sinh vien: ...") là UI concern,
+      không phải API concern.
+    - Client tự quyết định cách hiển thị, API chỉ cung cấp data thuần.
+
+(b) Không thể parse/sử dụng phía client:
+    - Frontend nhận về một string, muốn lấy tên sinh viên phải dùng
+      regex hoặc string manipulation rất fragile.
+    - Nếu format thay đổi một ký tự, toàn bộ client code bị vỡ.
+    - JavaScript không thể gọi response.map() hoặc response[0] trực tiếp.
+
+(c) Mất type-safety và khả năng validate:
+    - FastAPI hỗ trợ Pydantic response model để validate output.
+    - Return string thuần bỏ qua toàn bộ tầng validation này.
+    - Tools như Swagger UI, OpenAPI spec không thể mô tả đúng schema.
+
+(d) Không nhất quán với chuẩn HTTP/JSON:
+    - JSON array là cấu trúc chuẩn để biểu diễn danh sách.
+    - String concat là cách làm thủ công không cần thiết khi Python
+      list được FastAPI tự động serialize thành JSON array.
+
+
+3. LỖI TRONG THIẾT KẾ REST ENDPOINT - NAMING CONVENTION
+
+Lỗi hiện tại:
+    @app.get("/getStudents")
+
+Vấn đề:
+    (a) Dùng động từ trong URL ("/get" + "Students"):
+        - REST quy ước: URL định danh tài nguyên (resource), không phải hành động.
+        - Hành động được biểu diễn qua HTTP method (GET, POST, PUT, DELETE).
+        - "/getStudents" vi phạm nguyên tắc này - "get" là thừa vì đã có HTTP GET.
+
+    (b) Dùng camelCase thay vì kebab-case/snake_case:
+        - Chuẩn URL nên dùng chữ thường và dấu gạch ngang.
+        - "/getStudents" => nên là "/students".
+
+    (c) Không dùng số nhiều đúng chuẩn resource naming:
+        - Tập hợp (collection) nên dùng danh từ số nhiều.
+        - Ví dụ đúng: "/students", "/users", "/products".
+
+Cách sửa đúng chuẩn RESTful:
+    TRƯỚC:  GET /getStudents     (sai - có động từ, camelCase)
+    SAU:    GET /students        (đúng - danh từ số nhiều, chữ thường)
+
+Bảng tham chiếu chuẩn RESTful naming:
+    GET    /students          => Lấy danh sách sinh viên
+    GET    /students/{id}     => Lấy thông tin 1 sinh viên
+    POST   /students          => Thêm sinh viên mới
+    PUT    /students/{id}     => Cập nhật sinh viên
+    DELETE /students/{id}     => Xóa sinh viên
+
+
+KẾT LUẬN
+
+Có 3 lỗi cần sửa trong đoạn code legacy:
+
+1. Lỗi logic:   return string concat thay vì return Python list
+2. Lỗi naming:  /getStudents vi phạm REST convention (có động từ, camelCase)
+3. Lỗi thiết kế: thiếu response model/type hint làm mất khả năng validate
